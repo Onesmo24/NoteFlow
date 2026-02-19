@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>NoteFlow — Real-time Note Taking</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar" role="navigation" aria-label="NoteFlow navigation">
+      <header class="sidebar-header">
+        <h1 class="sidebar-title">NoteFlow</h1>
+        <div class="search-wrap">
+          <input type="search" class="search-input" id="search-input" placeholder="Search NoteFlow..." autocomplete="off" aria-label="Search NoteFlow" />
+        </div>
+        <div class="sidebar-actions">
+          <button type="button" class="btn btn-new-folder" id="new-folder-btn" title="New folder">New folder</button>
+          <button type="button" class="btn btn-new" id="new-note-btn" title="New NoteFlow">
+            <span class="btn-new-icon" aria-hidden="true">+</span>
+            New NoteFlow
+          </button>
+        </div>
+        <div class="sidebar-nav-tabs">
+          <button type="button" class="nav-tab active" id="nav-all" aria-selected="true">All</button>
+          <button type="button" class="nav-tab" id="nav-trash" aria-selected="false">Trash</button>
+        </div>
+      </header>
+      <nav class="sidebar-nav" id="sidebar-nav" aria-label="NoteFlow list">
+        <!-- Rendered by JS -->
+      </nav>
+    </aside>
+
+    <main class="editor-panel" role="main">
+      <div class="empty-state" id="empty-state">
+        <div class="empty-state-icon" aria-hidden="true">✎</div>
+        <p class="empty-state-title">Select or create a NoteFlow</p>
+        <p class="empty-state-text">Your NoteFlows appear here. Start typing and they'll auto-save.</p>
+      </div>
+
+      <div class="note-editor hidden" id="note-editor">
+        <div class="editor-header">
+          <div class="editor-header-left">
+            <select class="folder-select" id="folder-select" title="Move to folder" aria-label="Move to folder"></select>
+            <span class="editor-date" id="editor-date"></span>
+          </div>
+          <div class="editor-header-actions">
+            <button type="button" class="btn-share" id="share-note-btn" title="Share NoteFlow">⎘</button>
+            <button type="button" class="btn-attach" id="attach-btn" title="Attach file">📎</button>
+            <input type="file" class="file-input-hidden" id="file-input" multiple accept="image/*,.pdf,.txt,.md" aria-hidden="true" />
+            <button type="button" class="btn-delete" id="delete-note-btn" title="Delete NoteFlow">Delete</button>
+          </div>
+        </div>
+
+        <div class="editor-toolbar" role="toolbar" aria-label="Formatting">
+          <button type="button" class="toolbar-btn" data-command="formatBlock" data-value="h1" title="Heading 1">H1</button>
+          <button type="button" class="toolbar-btn" data-command="formatBlock" data-value="h2" title="Heading 2">H2</button>
+          <button type="button" class="toolbar-btn" data-command="formatBlock" data-value="h3" title="Heading 3">H3</button>
+          <button type="button" class="toolbar-btn" data-command="bold" title="Bold"><b>B</b></button>
+          <button type="button" class="toolbar-btn" data-command="italic" title="Italic"><i>I</i></button>
+          <button type="button" class="toolbar-btn" data-command="insertUnorderedList" title="Bullet list">•</button>
+          <button type="button" class="toolbar-btn" data-command="insertOrderedList" title="Numbered list">1.</button>
+          <button type="button" class="toolbar-btn" data-command="insertChecklist" title="Checklist">☐</button>
+          <label class="toolbar-sort">
+            <input type="checkbox" id="sort-checklist" /> Sort by completion
+          </label>
+        </div>
+
+        <div class="editor-content-wrap">
+          <div class="editor-content" id="editor-content" contenteditable="true" data-placeholder="Start writing..." role="textbox" aria-multiline="true"></div>
+        </div>
+
+        <div class="attachments-area hidden" id="attachments-area">
+          <h4 class="attachments-title">Attachments</h4>
+          <div class="attachments-list" id="attachments-list"></div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <div class="share-modal hidden" id="share-modal" role="dialog" aria-modal="true" aria-labelledby="share-modal-title">
+    <div class="share-modal-backdrop" id="share-modal-backdrop"></div>
+    <div class="share-modal-content">
+      <h2 id="share-modal-title" class="share-modal-title">Share</h2>
+      <div class="share-form">
+        <div class="share-field">
+          <label for="share-type">Share</label>
+          <select id="share-type">
+            <option value="note">This NoteFlow</option>
+            <option value="folder">Current folder</option>
+          </select>
+        </div>
+        <div class="share-field">
+          <label>Permission</label>
+          <div class="share-permission-options">
+            <label class="share-radio">
+              <input type="radio" name="share-permission" value="view" checked />
+              View only
+            </label>
+            <label class="share-radio">
+              <input type="radio" name="share-permission" value="edit" />
+              Can edit
+            </label>
+          </div>
+        </div>
+        <div class="share-link-wrap">
+          <input type="text" class="share-link-input" id="share-link-input" readonly aria-label="Share link" />
+          <button type="button" class="btn-copy-link" id="copy-link-btn">Copy link</button>
+        </div>
+        <p class="share-hint">Anyone with this link can view or import the shared content.</p>
+        <button type="button" class="btn-close-modal" id="close-share-modal">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="share-viewer hidden" id="share-viewer" role="dialog" aria-modal="true">
+    <div class="share-viewer-backdrop" id="share-viewer-backdrop"></div>
+    <div class="share-viewer-content">
+      <div class="share-viewer-header">
+        <h2 class="share-viewer-title">Shared with you</h2>
+        <span class="share-viewer-permission" id="share-viewer-permission"></span>
+        <div class="share-viewer-actions">
+          <button type="button" class="btn-import" id="share-import-btn">Import to my NoteFlows</button>
+          <button type="button" class="btn-close-viewer" id="close-share-viewer">Close</button>
+        </div>
+      </div>
+      <div class="share-viewer-body" id="share-viewer-body"></div>
+    </div>
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>
