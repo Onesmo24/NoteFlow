@@ -1,4 +1,6 @@
-const STORAGE_KEY = 'notes-app-v4';
+const STORAGE_KEY = 'notes-app-v7';
+const MAX_NOTE_VERSIONS = 50;
+const USER_NAME_KEY = 'noteflow-user-name';
 const DB_NAME = 'notes-attachments-db';
 const DB_VERSION = 1;
 const ATTACHMENT_STORE = 'attachments';
@@ -14,7 +16,25 @@ const newFolderBtn = document.getElementById('new-folder-btn');
 const deleteNoteBtn = document.getElementById('delete-note-btn');
 const searchInput = document.getElementById('search-input');
 const navAll = document.getElementById('nav-all');
+const navTasks = document.getElementById('nav-tasks');
+const navCalendar = document.getElementById('nav-calendar');
 const navTrash = document.getElementById('nav-trash');
+const convertToTaskBtn = document.getElementById('convert-to-task-btn');
+const tasksPanel = document.getElementById('tasks-panel');
+const tasksFolderFilter = document.getElementById('tasks-folder-filter');
+const tasksAddInput = document.getElementById('tasks-add-input');
+const addTaskBtn = document.getElementById('add-task-btn');
+const tasksList = document.getElementById('tasks-list');
+const calendarPanel = document.getElementById('calendar-panel');
+const calendarPrev = document.getElementById('calendar-prev');
+const calendarNext = document.getElementById('calendar-next');
+const calendarTitle = document.getElementById('calendar-title');
+const calendarWeekdays = document.getElementById('calendar-weekdays');
+const calendarGrid = document.getElementById('calendar-grid');
+const calendarDayDetail = document.getElementById('calendar-day-detail');
+const calendarDayDetailTitle = document.getElementById('calendar-day-detail-title');
+const calendarDayTasks = document.getElementById('calendar-day-tasks');
+const closeDayDetail = document.getElementById('close-day-detail');
 const attachBtn = document.getElementById('attach-btn');
 const fileInput = document.getElementById('file-input');
 const attachmentsArea = document.getElementById('attachments-area');
@@ -33,15 +53,58 @@ const shareViewerBody = document.getElementById('share-viewer-body');
 const shareViewerPermission = document.getElementById('share-viewer-permission');
 const shareImportBtn = document.getElementById('share-import-btn');
 const closeShareViewer = document.getElementById('close-share-viewer');
+const workspaceSelect = document.getElementById('workspace-select');
+const workspaceMenuBtn = document.getElementById('workspace-menu-btn');
+const workspaceModal = document.getElementById('workspace-modal');
+const workspaceModalBackdrop = document.getElementById('workspace-modal-backdrop');
+const workspaceNameInput = document.getElementById('workspace-name-input');
+const createWorkspaceBtn = document.getElementById('create-workspace-btn');
+const shareWorkspaceBtn = document.getElementById('share-workspace-btn');
+const closeWorkspaceModal = document.getElementById('close-workspace-modal');
+const commentsToggle = document.getElementById('comments-toggle');
+const commentsPanel = document.getElementById('comments-panel');
+const noteCommentsList = document.getElementById('note-comments-list');
+const noteCommentsCount = document.getElementById('note-comments-count');
+const noteCommentInput = document.getElementById('note-comment-input');
+const noteCommentAdd = document.getElementById('note-comment-add');
+const taskCommentsModal = document.getElementById('task-comments-modal');
+const taskCommentsBackdrop = document.getElementById('task-comments-backdrop');
+const taskCommentsTaskTitle = document.getElementById('task-comments-task-title');
+const taskCommentsList = document.getElementById('task-comments-list');
+const taskCommentInput = document.getElementById('task-comment-input');
+const taskCommentAdd = document.getElementById('task-comment-add');
+const closeTaskComments = document.getElementById('close-task-comments');
+const presenceWrap = document.getElementById('presence-wrap');
+const presenceYou = document.getElementById('presence-you');
+const presenceTeam = document.getElementById('presence-team');
+const noteHistoryBtn = document.getElementById('note-history-btn');
+const historyModal = document.getElementById('history-modal');
+const historyModalBackdrop = document.getElementById('history-modal-backdrop');
+const historyList = document.getElementById('history-list');
+const historyPreview = document.getElementById('history-preview');
+const historyPreviewContent = document.getElementById('history-preview-content');
+const restoreVersionBtn = document.getElementById('restore-version-btn');
+const closeHistoryModal = document.getElementById('close-history-modal');
+const workspaceMembersList = document.getElementById('workspace-members-list');
+const workspaceMemberInput = document.getElementById('workspace-member-input');
+const addWorkspaceMemberBtn = document.getElementById('add-workspace-member-btn');
+const tasksAssignSelect = document.getElementById('tasks-assign-select');
 
 let notes = [];
+let selectedHistoryVersion = null;
 let folders = [];
+let tasks = [];
+let workspaces = [];
+let comments = [];
+let activeWorkspaceId = null;
+let activeTaskIdForComments = null;
 let attachments = {};
 let activeNoteId = null;
 let expandedFolderIds = new Set();
 let viewMode = 'all';
 let autoSaveTimeout = null;
 let searchIndex = null;
+let calendarCurrentDate = new Date();
 const AUTO_SAVE_DELAY = 400;
 const UNCATEGORIZED = '';
 
@@ -49,6 +112,28 @@ function loadData() {
   try {
     let data = localStorage.getItem(STORAGE_KEY);
     if (!data) {
+      data = localStorage.getItem('notes-app-v5') || localStorage.getItem('notes-app-v4');
+      if (data) {
+        const parsed = JSON.parse(data);
+        folders = (parsed.folders || []).map((f) => ({ id: f.id || generateId(), name: f.name || 'Folder', parentId: f.parentId ?? null, deletedAt: f.deletedAt ?? null, workspaceId: null }));
+        notes = (parsed.notes || []).map((n) => ({
+          id: n.id || generateId(),
+          content: n.content ?? '',
+          folderId: n.folderId ?? null,
+          workspaceId: null,
+          attachmentIds: n.attachmentIds || [],
+          checklistSort: n.checklistSort ?? false,
+          createdAt: n.createdAt || Date.now(),
+          updatedAt: n.updatedAt || n.createdAt || Date.now(),
+          deletedAt: n.deletedAt ?? null,
+        }));
+        tasks = parsed.tasks || [];
+        workspaces = [{ id: null, name: 'Default' }];
+        comments = [];
+        saveData();
+        buildSearchIndex();
+        return;
+      }
       const legacy = localStorage.getItem('notes-app-v3');
       if (legacy) {
         const parsed = JSON.parse(legacy);
@@ -63,6 +148,7 @@ function loadData() {
           updatedAt: n.updatedAt || n.createdAt || Date.now(),
           deletedAt: null,
         }));
+        tasks = [];
         saveData();
         buildSearchIndex();
         return;
@@ -75,27 +161,59 @@ function loadData() {
       name: f.name || 'Folder',
       parentId: f.parentId ?? null,
       deletedAt: f.deletedAt ?? null,
+      workspaceId: f.workspaceId ?? null,
     }));
     notes = (parsed.notes || []).map((n) => ({
       id: n.id || generateId(),
       content: n.content ?? '',
       folderId: n.folderId ?? null,
+      workspaceId: n.workspaceId ?? null,
       attachmentIds: Array.isArray(n.attachmentIds) ? n.attachmentIds : [],
       checklistSort: n.checklistSort ?? false,
+      versions: Array.isArray(n.versions) ? n.versions.slice(-MAX_NOTE_VERSIONS) : [],
       createdAt: n.createdAt || Date.now(),
       updatedAt: n.updatedAt || n.createdAt || Date.now(),
       deletedAt: n.deletedAt ?? null,
+    }));
+    tasks = (parsed.tasks || []).map((t) => ({
+      id: t.id || generateId(),
+      title: t.title ?? '',
+      noteId: t.noteId ?? null,
+      folderId: t.folderId ?? null,
+      dueDate: t.dueDate ?? null,
+      completed: !!t.completed,
+      completedAt: t.completedAt ?? null,
+      assigneeId: t.assigneeId ?? null,
+      createdAt: t.createdAt || Date.now(),
+    }));
+    workspaces = (parsed.workspaces || []).map((w) => ({
+      id: w.id || generateId(),
+      name: w.name || 'Workspace',
+      members: Array.isArray(w.members) ? w.members : [],
+    }));
+    if (workspaces.length === 0) workspaces = [{ id: null, name: 'Default', members: [] }];
+    comments = (parsed.comments || []).map((c) => ({
+      id: c.id || generateId(),
+      noteId: c.noteId ?? null,
+      taskId: c.taskId ?? null,
+      author: c.author ?? 'Guest',
+      text: c.text ?? '',
+      assigneeId: c.assigneeId ?? null,
+      createdAt: c.createdAt || Date.now(),
     }));
     folders.forEach((f) => { if (!f.deletedAt) expandedFolderIds.add(f.id); });
   } catch {
     notes = [];
     folders = [];
+    tasks = [];
+    workspaces = [{ id: null, name: 'Default' }];
+    comments = [];
   }
   buildSearchIndex();
 }
 
 function saveData() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify({ notes, folders }));
+  localStorage.setItem(STORAGE_KEY, JSON.stringify({ notes, folders, tasks, workspaces, comments }));
   buildSearchIndex();
 }
 
@@ -168,17 +286,76 @@ function folderMatchesSearch(folder, query, matchingIds) {
   return nameMatch || hasMatching;
 }
 
+function getWorkspaceMembers() {
+  const ws = workspaces.find((w) => (w.id || null) === (activeWorkspaceId || null));
+  return (ws && ws.members) ? ws.members : [];
+}
+
+function getMemberName(memberId) {
+  for (const w of workspaces) {
+    const m = (w.members || []).find((x) => x.id === memberId);
+    if (m) return m.name;
+  }
+  return null;
+}
+
+function renderPresence() {
+  if (!presenceYou || !presenceTeam) return;
+  const youName = getAuthorName();
+  presenceYou.textContent = 'You: ' + youName;
+  const members = getWorkspaceMembers();
+  presenceTeam.textContent = members.length ? 'Team: ' + members.map((m) => m.name).join(', ') : 'Team: —';
+}
+
+function populateTasksAssignSelect() {
+  if (!tasksAssignSelect) return;
+  const members = getWorkspaceMembers();
+  tasksAssignSelect.innerHTML = '<option value="">Assign to...</option>' + members.map((m) => `<option value="${m.id}">${escapeHtml(m.name)}</option>`).join('');
+}
+
+function openHistoryModal() {
+  const note = notes.find((n) => n.id === activeNoteId);
+  if (!note || !historyModal || !historyList || !historyPreviewContent) return;
+  selectedHistoryVersion = null;
+  const versions = (note.versions || []).slice().reverse();
+  historyList.innerHTML = versions.length ? versions.map((v, i) => `<button type="button" class="history-version-item" data-index="${i}">${formatDate(v.updatedAt)}</button>`).join('') : '<p class="history-empty">No version history yet.</p>';
+  historyPreview.classList.add('hidden');
+  restoreVersionBtn.disabled = true;
+  historyList.querySelectorAll('.history-version-item').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const idx = parseInt(btn.dataset.index, 10);
+      const v = versions[idx];
+      if (!v) return;
+      selectedHistoryVersion = v;
+      historyPreviewContent.innerHTML = v.content || '';
+      historyPreview.classList.remove('hidden');
+      restoreVersionBtn.disabled = false;
+    });
+  });
+  historyModal.classList.remove('hidden');
+}
+
+function closeHistoryModalFn() {
+  if (historyModal) historyModal.classList.add('hidden');
+  selectedHistoryVersion = null;
+}
+
 function getRootFolders() {
-  return folders.filter((f) => !f.deletedAt && !f.parentId);
+  return folders.filter((f) => !f.deletedAt && !f.parentId && (f.workspaceId || null) === (activeWorkspaceId || null));
 }
 
 function getChildFolders(parentId) {
-  return folders.filter((f) => !f.deletedAt && (f.parentId || null) === (parentId || null));
+  return folders.filter((f) => !f.deletedAt && (f.parentId || null) === (parentId || null) && (f.workspaceId || null) === (activeWorkspaceId || null));
 }
 
 function getNotesInFolder(folderId, filterBySearch = true) {
   const id = folderId || null;
-  let list = notes.filter((n) => !n.deletedAt && (n.folderId || null) === id);
+  let list = notes.filter((n) => {
+    if (n.deletedAt) return false;
+    if ((n.folderId || null) !== id) return false;
+    if (id === null && (n.workspaceId || null) !== (activeWorkspaceId || null)) return false;
+    return true;
+  });
   if (filterBySearch) {
     const q = getSearchQuery();
     const matchingIds = q ? searchNotes(q) : null;
@@ -463,11 +640,15 @@ function deleteFolder(folderId) {
 function showEmptyState() {
   emptyState.classList.remove('hidden');
   noteEditor.classList.add('hidden');
+  tasksPanel.classList.add('hidden');
+  calendarPanel.classList.add('hidden');
 }
 
 function showEditor(note) {
   emptyState.classList.add('hidden');
   noteEditor.classList.remove('hidden');
+  tasksPanel.classList.add('hidden');
+  calendarPanel.classList.add('hidden');
   editorContent.innerHTML = note.content || '';
   editorDate.textContent = formatDate(note.updatedAt || note.createdAt);
   populateFolderSelect();
@@ -475,6 +656,339 @@ function showEditor(note) {
   bindChecklistHandlers();
   renderAttachments(note);
   attachmentsArea.classList.toggle('hidden', !(note.attachmentIds || []).length);
+  renderNoteComments();
+  renderPresence();
+  populateNoteCommentAssign();
+}
+
+function getCommentsForNote(noteId) {
+  return comments.filter((c) => c.noteId === noteId).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+}
+function getCommentsForTask(taskId) {
+  return comments.filter((c) => c.taskId === taskId).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+}
+function getAuthorName() {
+  let name = localStorage.getItem(USER_NAME_KEY);
+  if (!name || !name.trim()) {
+    name = prompt('Enter your name for comments:', '') || 'Guest';
+    localStorage.setItem(USER_NAME_KEY, name.trim() || 'Guest');
+  }
+  return name.trim() || 'Guest';
+}
+function addComment(noteId, taskId, text, assigneeId = null) {
+  const t = (text || '').trim();
+  if (!t) return;
+  comments.push({
+    id: generateId(),
+    noteId: noteId || null,
+    taskId: taskId || null,
+    author: getAuthorName(),
+    text: t,
+    assigneeId: assigneeId || null,
+    createdAt: Date.now(),
+  });
+  saveData();
+}
+function renderNoteComments() {
+  if (!activeNoteId) return;
+  const list = getCommentsForNote(activeNoteId);
+  noteCommentsCount.textContent = list.length ? `(${list.length})` : '';
+  const members = getWorkspaceMembers();
+  noteCommentsList.innerHTML = list.map((c) => {
+    const assignee = c.assigneeId ? getMemberName(c.assigneeId) : null;
+    return `<div class="comment-item"><span class="comment-author">${escapeHtml(c.author)}</span>${assignee ? `<span class="comment-assignee">→ ${escapeHtml(assignee)}</span>` : ''}<span class="comment-date">${formatDate(c.createdAt)}</span><p class="comment-text">${escapeHtml(c.text)}</p></div>`;
+  }).join('');
+}
+function populateNoteCommentAssign() {
+  const sel = document.getElementById('note-comment-assign');
+  if (!sel) return;
+  const members = getWorkspaceMembers();
+  sel.innerHTML = '<option value="">Assign to...</option>' + members.map((m) => `<option value="${m.id}">${escapeHtml(m.name)}</option>`).join('');
+}
+function populateTaskCommentAssign() {
+  const sel = document.getElementById('task-comment-assign');
+  if (!sel) return;
+  const members = getWorkspaceMembers();
+  sel.innerHTML = '<option value="">Assign to...</option>' + members.map((m) => `<option value="${m.id}">${escapeHtml(m.name)}</option>`).join('');
+}
+function openTaskComments(taskId) {
+  activeTaskIdForComments = taskId;
+  const task = tasks.find((t) => t.id === taskId);
+  taskCommentsTaskTitle.textContent = task ? (task.title || 'Untitled task') : '';
+  populateTaskCommentAssign();
+  const list = getCommentsForTask(taskId);
+  taskCommentsList.innerHTML = list.map((c) => {
+    const assignee = c.assigneeId ? getMemberName(c.assigneeId) : null;
+    return `<div class="comment-item"><span class="comment-author">${escapeHtml(c.author)}</span>${assignee ? `<span class="comment-assignee">→ ${escapeHtml(assignee)}</span>` : ''}<span class="comment-date">${formatDate(c.createdAt)}</span><p class="comment-text">${escapeHtml(c.text)}</p></div>`;
+  }).join('');
+  taskCommentsModal.classList.remove('hidden');
+  taskCommentInput.value = '';
+}
+function closeTaskCommentsModal() {
+  taskCommentsModal.classList.add('hidden');
+  activeTaskIdForComments = null;
+}
+
+function getTasks(filterFolderId = null) {
+  let list = [...tasks];
+  if (filterFolderId) list = list.filter((t) => (t.folderId || null) === filterFolderId);
+  return list.sort((a, b) => {
+    if (a.completed !== b.completed) return a.completed ? 1 : -1;
+    const aDue = a.dueDate ? new Date(a.dueDate).getTime() : 0;
+    const bDue = b.dueDate ? new Date(b.dueDate).getTime() : 0;
+    if (aDue !== bDue) return (aDue || 9999999999999) - (bDue || 9999999999999);
+    return (b.createdAt || 0) - (a.createdAt || 0);
+  });
+}
+
+function createTask(title, noteId = null, folderId = null, assigneeId = null) {
+  const task = {
+    id: generateId(),
+    title: (title || '').trim(),
+    noteId: noteId || null,
+    folderId: folderId || null,
+    dueDate: null,
+    completed: false,
+    completedAt: null,
+    assigneeId: assigneeId || null,
+    createdAt: Date.now(),
+  };
+  if (!task.title) return null;
+  tasks.unshift(task);
+  saveData();
+  return task;
+}
+
+function updateTaskAssignee(taskId, assigneeId) {
+  const task = tasks.find((t) => t.id === taskId);
+  if (!task) return;
+  task.assigneeId = assigneeId || null;
+  saveData();
+}
+
+function toggleTaskComplete(taskId) {
+  const task = tasks.find((t) => t.id === taskId);
+  if (!task) return;
+  task.completed = !task.completed;
+  task.completedAt = task.completed ? Date.now() : null;
+  saveData();
+}
+
+function deleteTask(taskId) {
+  tasks = tasks.filter((t) => t.id !== taskId);
+  saveData();
+}
+
+function updateTaskDueDate(taskId, dueDate) {
+  const task = tasks.find((t) => t.id === taskId);
+  if (!task) return;
+  task.dueDate = dueDate || null;
+  saveData();
+}
+
+function updateTaskFolder(taskId, folderId) {
+  const task = tasks.find((t) => t.id === taskId);
+  if (!task) return;
+  task.folderId = folderId || null;
+  saveData();
+}
+
+function convertSelectionToTask() {
+  if (!activeNoteId) return;
+  const note = notes.find((n) => n.id === activeNoteId);
+  if (!note) return;
+  const sel = window.getSelection();
+  const text = sel && sel.toString ? sel.toString().trim() : '';
+  const title = text || getPreview(note.content, 80);
+  const task = createTask(title, activeNoteId, note.folderId);
+  if (task) {
+    viewMode = 'tasks';
+    navTasks.classList.add('active');
+    navTasks.setAttribute('aria-selected', 'true');
+    navAll.classList.remove('active');
+    navAll.setAttribute('aria-selected', 'false');
+    navTrash.classList.remove('active');
+    navTrash.setAttribute('aria-selected', 'false');
+    navCalendar.classList.remove('active');
+    navCalendar.setAttribute('aria-selected', 'false');
+    showTasksPanel();
+    renderTasksList();
+    renderSidebar();
+  }
+}
+
+function showTasksPanel() {
+  emptyState.classList.add('hidden');
+  noteEditor.classList.add('hidden');
+  calendarPanel.classList.add('hidden');
+  tasksPanel.classList.remove('hidden');
+  populateTasksFolderFilter();
+  populateTasksAssignSelect();
+  renderTasksList();
+}
+
+function populateTasksFolderFilter() {
+  const val = tasksFolderFilter.value || '';
+  const wsFolders = folders.filter((f) => !f.deletedAt && (f.workspaceId || null) === (activeWorkspaceId || null));
+  tasksFolderFilter.innerHTML = '<option value="">All folders</option>' + wsFolders.map((f) => `<option value="${f.id}" ${val === f.id ? 'selected' : ''}>${escapeHtml(f.name)}</option>`).join('');
+}
+
+function renderTasksList() {
+  const folderId = tasksFolderFilter.value || null;
+  const list = getTasks(folderId || undefined);
+  tasksList.innerHTML = '';
+  list.forEach((task) => {
+    const row = document.createElement('div');
+    row.className = 'task-row' + (task.completed ? ' completed' : '');
+    row.dataset.taskId = task.id;
+
+    const check = document.createElement('input');
+    check.type = 'checkbox';
+    check.checked = task.completed;
+    check.setAttribute('aria-label', 'Mark complete');
+    check.addEventListener('change', () => { toggleTaskComplete(task.id); renderTasksList(); });
+
+    const content = document.createElement('div');
+    content.className = 'task-row-content';
+    const titleEl = document.createElement('span');
+    titleEl.className = 'task-row-title';
+    titleEl.textContent = task.title || 'Untitled task';
+    const meta = document.createElement('div');
+    meta.className = 'task-row-meta';
+    if (task.dueDate) {
+      const dueWrap = document.createElement('span');
+      dueWrap.className = 'task-due-wrap';
+      const dueInput = document.createElement('input');
+      dueInput.type = 'date';
+      dueInput.className = 'task-due-input';
+      dueInput.value = task.dueDate ? task.dueDate.slice(0, 10) : '';
+      dueInput.addEventListener('change', (e) => { updateTaskDueDate(task.id, e.target.value ? new Date(e.target.value).toISOString() : null); renderTasksList(); });
+      dueWrap.appendChild(dueInput);
+      meta.appendChild(dueWrap);
+    } else {
+      const addDue = document.createElement('button');
+      addDue.type = 'button';
+      addDue.className = 'task-add-due';
+      addDue.textContent = '+ Due date';
+      addDue.addEventListener('click', () => {
+        const input = document.createElement('input');
+        input.type = 'date';
+        input.className = 'task-due-input-inline';
+        input.addEventListener('change', (e) => { updateTaskDueDate(task.id, e.target.value ? new Date(e.target.value).toISOString() : null); renderTasksList(); });
+        meta.appendChild(input);
+        input.focus();
+      });
+      meta.appendChild(addDue);
+    }
+    const folderName = task.folderId ? (folders.find((f) => f.id === task.folderId)?.name) : null;
+    if (folderName) {
+      const folderSpan = document.createElement('span');
+      folderSpan.className = 'task-folder';
+      folderSpan.textContent = folderName;
+      meta.appendChild(folderSpan);
+    }
+    if (task.noteId) {
+      const noteLink = document.createElement('button');
+      noteLink.type = 'button';
+      noteLink.className = 'task-note-link';
+      noteLink.textContent = 'Open note';
+      noteLink.addEventListener('click', () => { viewMode = 'all'; navAll.classList.add('active'); navAll.setAttribute('aria-selected', 'true'); navTasks.classList.remove('active'); navTasks.setAttribute('aria-selected', 'false'); selectNote(task.noteId); renderSidebar(); });
+      meta.appendChild(noteLink);
+    }
+    const assigneeWrap = document.createElement('span');
+    assigneeWrap.className = 'task-assignee-wrap';
+    const assignSelect = document.createElement('select');
+    assignSelect.className = 'task-assign-select';
+    assignSelect.setAttribute('aria-label', 'Assign to');
+    const members = getWorkspaceMembers();
+    assignSelect.innerHTML = '<option value="">Unassigned</option>' + members.map((m) => `<option value="${m.id}" ${task.assigneeId === m.id ? 'selected' : ''}>${escapeHtml(m.name)}</option>`).join('');
+    assignSelect.addEventListener('change', () => { updateTaskAssignee(task.id, assignSelect.value || null); renderTasksList(); });
+    assigneeWrap.appendChild(assignSelect);
+    meta.appendChild(assigneeWrap);
+    const taskCommentCount = getCommentsForTask(task.id).length;
+    const commentBtn = document.createElement('button');
+    commentBtn.type = 'button';
+    commentBtn.className = 'task-comment-btn';
+    commentBtn.textContent = taskCommentCount ? `💬 ${taskCommentCount}` : '💬';
+    commentBtn.title = 'Comments';
+    commentBtn.addEventListener('click', () => openTaskComments(task.id));
+    meta.appendChild(commentBtn);
+    content.append(titleEl, meta);
+    row.append(check, content);
+
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'task-delete';
+    delBtn.textContent = '×';
+    delBtn.setAttribute('aria-label', 'Delete task');
+    delBtn.addEventListener('click', () => { deleteTask(task.id); renderTasksList(); });
+    row.appendChild(delBtn);
+    tasksList.appendChild(row);
+  });
+}
+
+function showCalendarPanel() {
+  emptyState.classList.add('hidden');
+  noteEditor.classList.add('hidden');
+  tasksPanel.classList.add('hidden');
+  calendarPanel.classList.remove('hidden');
+  renderCalendar();
+}
+
+function formatDateForInput(iso) {
+  if (!iso) return '';
+  return iso.slice(0, 10);
+}
+
+function renderCalendar() {
+  const y = calendarCurrentDate.getFullYear();
+  const m = calendarCurrentDate.getMonth();
+  calendarTitle.textContent = new Date(y, m, 1).toLocaleDateString([], { month: 'long', year: 'numeric' });
+
+  const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  calendarWeekdays.innerHTML = weekdays.map((d) => `<span class="calendar-weekday">${d}</span>`).join('');
+
+  const first = new Date(y, m, 1);
+  const last = new Date(y, m + 1, 0);
+  const startPad = first.getDay();
+  const daysInMonth = last.getDate();
+  const cells = [];
+  for (let i = 0; i < startPad; i++) cells.push({ day: null, date: null });
+  for (let d = 1; d <= daysInMonth; d++) {
+    const date = new Date(y, m, d);
+    const dateStr = date.toISOString().slice(0, 10);
+    const dayTasks = tasks.filter((t) => t.dueDate && t.dueDate.slice(0, 10) === dateStr);
+    cells.push({ day: d, date: dateStr, tasks: dayTasks });
+  }
+  calendarGrid.innerHTML = cells.map((cell) => {
+    if (!cell.day) return '<div class="calendar-cell empty"></div>';
+    const count = (cell.tasks || []).length;
+    const completed = (cell.tasks || []).filter((t) => t.completed).length;
+    return `<div class="calendar-cell" data-date="${cell.date}"><span class="calendar-cell-day">${cell.day}</span>${count ? `<span class="calendar-cell-count">${completed}/${count}</span>` : ''}</div>`;
+  }).join('');
+
+  calendarGrid.querySelectorAll('.calendar-cell[data-date]').forEach((el) => {
+    el.addEventListener('click', () => {
+      const dateStr = el.dataset.date;
+      const dayTasks = tasks.filter((t) => t.dueDate && t.dueDate.slice(0, 10) === dateStr);
+      const d = new Date(dateStr);
+      calendarDayDetailTitle.textContent = d.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+      calendarDayTasks.innerHTML = '';
+      dayTasks.forEach((t) => {
+        const li = document.createElement('li');
+        li.className = 'calendar-day-task' + (t.completed ? ' completed' : '');
+        li.innerHTML = `<input type="checkbox" ${t.completed ? 'checked' : ''} /><span>${escapeHtml(t.title)}</span>`;
+        li.querySelector('input').addEventListener('change', () => { toggleTaskComplete(t.id); renderCalendar(); });
+        calendarDayTasks.appendChild(li);
+      });
+      if (dayTasks.length === 0) calendarDayTasks.innerHTML = '<li class="calendar-day-empty">No tasks</li>';
+      calendarDayDetail.classList.remove('hidden');
+    });
+  });
+}
+
+function hideCalendarDayDetail() {
+  calendarDayDetail.classList.add('hidden');
 }
 
 function bindChecklistHandlers() {
@@ -495,6 +1009,9 @@ function selectNote(id) {
   const note = notes.find((n) => n.id === id);
   if (!note) return;
   activeNoteId = id;
+  viewMode = 'all';
+  setNavActive(navAll);
+  updateDeleteButtonLabel();
   showEditor(note);
   renderSidebar();
   editorContent.focus();
@@ -505,6 +1022,7 @@ function createNote() {
     id: generateId(),
     content: '',
     folderId: null,
+    workspaceId: activeWorkspaceId,
     attachmentIds: [],
     checklistSort: false,
     createdAt: Date.now(),
@@ -521,7 +1039,7 @@ function createNote() {
 }
 
 function createFolder(parentId = null) {
-  const folder = { id: generateId(), name: `Folder ${folders.filter((f) => !f.deletedAt).length + 1}`, parentId, deletedAt: null };
+  const folder = { id: generateId(), name: `Folder ${folders.filter((f) => !f.deletedAt).length + 1}`, parentId, deletedAt: null, workspaceId: activeWorkspaceId };
   folders.push(folder);
   expandedFolderIds.add(folder.id);
   saveData();
@@ -587,6 +1105,12 @@ function moveNoteToFolder(folderId) {
 function updateNoteContent(content) {
   const note = notes.find((n) => n.id === activeNoteId);
   if (!note) return;
+  if (!note.versions) note.versions = [];
+  const prev = (note.content || '').trim();
+  if (prev) {
+    note.versions.push({ content: note.content, updatedAt: note.updatedAt || Date.now() });
+    if (note.versions.length > MAX_NOTE_VERSIONS) note.versions = note.versions.slice(-MAX_NOTE_VERSIONS);
+  }
   note.content = content;
   note.updatedAt = Date.now();
   if (sortChecklist.checked) applyChecklistSort();
@@ -892,6 +1416,17 @@ function showShareViewer(payload) {
     content.contentEditable = isViewOnly ? 'false' : 'true';
     wrap.appendChild(content);
     shareViewerBody.appendChild(wrap);
+  } else if (payload.type === 'workspace') {
+    const wrap = document.createElement('div');
+    wrap.className = 'share-viewer-folder';
+    const title = document.createElement('h3');
+    title.textContent = payload.data.name || 'Shared workspace';
+    wrap.appendChild(title);
+    const p = document.createElement('p');
+    p.className = 'share-viewer-desc';
+    p.textContent = `Contains ${payload.data.folders?.length || 0} folders and ${payload.data.notes?.length || 0} notes. Import to add them to your workspaces.`;
+    wrap.appendChild(p);
+    shareViewerBody.appendChild(wrap);
   } else if (payload.type === 'folder') {
     const wrap = document.createElement('div');
     wrap.className = 'share-viewer-folder';
@@ -937,6 +1472,7 @@ function importSharedContent() {
       id: generateId(),
       content,
       folderId: null,
+      workspaceId: activeWorkspaceId,
       attachmentIds: [],
       checklistSort: sharedPayload.data.checklistSort || false,
       createdAt: Date.now(),
@@ -955,6 +1491,7 @@ function importSharedContent() {
       name: sharedPayload.data.folder?.name || 'Shared folder',
       parentId: null,
       deletedAt: null,
+      workspaceId: activeWorkspaceId,
     };
     folders.push(folder);
 
@@ -966,6 +1503,7 @@ function importSharedContent() {
           id: generateId(),
           content,
           folderId: parentId,
+          workspaceId: activeWorkspaceId,
           attachmentIds: [],
           checklistSort: n.checklistSort || false,
           createdAt: Date.now(),
@@ -979,6 +1517,7 @@ function importSharedContent() {
           name: sf.folder?.name || 'Folder',
           parentId,
           deletedAt: null,
+          workspaceId: activeWorkspaceId,
         };
         folders.push(subFolder);
         importFolderRecurse(sf, subFolder.id);
@@ -989,6 +1528,34 @@ function importSharedContent() {
     shareViewer.classList.add('hidden');
     sharedPayload = null;
     expandedFolderIds.add(folder.id);
+    renderSidebar();
+  } else if (sharedPayload.type === 'workspace') {
+    const newWsId = generateId();
+    const name = sharedPayload.data.name || 'Imported workspace';
+    workspaces.push({ id: newWsId, name });
+    const folderIdMap = {};
+    const orderedFolders = sharedPayload.data.folders || [];
+    orderedFolders.forEach((f) => { folderIdMap[f.id] = generateId(); });
+    orderedFolders.forEach((f) => {
+      folders.push({ id: folderIdMap[f.id], name: f.name || 'Folder', parentId: f.parentId ? folderIdMap[f.parentId] : null, deletedAt: null, workspaceId: newWsId });
+    });
+    (sharedPayload.data.notes || []).forEach((n) => {
+      notes.push({
+        id: generateId(),
+        content: n.content || '',
+        folderId: n.folderId ? (folderIdMap[n.folderId] || null) : null,
+        workspaceId: newWsId,
+        attachmentIds: [],
+        checklistSort: false,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        deletedAt: null,
+      });
+    });
+    saveData();
+    shareViewer.classList.add('hidden');
+    sharedPayload = null;
+    setActiveWorkspace(newWsId);
     renderSidebar();
   }
 }
@@ -1002,31 +1569,186 @@ shareViewerBackdrop.addEventListener('click', () => {
   shareViewer.classList.add('hidden');
   sharedPayload = null;
 });
+
+function populateWorkspaceSelect() {
+  workspaceSelect.innerHTML = workspaces.map((w) => `<option value="${w.id === null ? '' : w.id}" ${(w.id || null) === (activeWorkspaceId || null) ? 'selected' : ''}>${escapeHtml(w.name)}</option>`).join('');
+}
+function setActiveWorkspace(id) {
+  activeWorkspaceId = id || null;
+  saveData();
+  renderSidebar();
+  populateFolderSelect();
+  if (activeNoteId) {
+    const note = notes.find((n) => n.id === activeNoteId);
+    if (note && (note.workspaceId || null) !== (activeWorkspaceId || null)) { showEmptyState(); activeNoteId = null; }
+    else if (note) showEditor(note);
+  }
+}
+function createWorkspace() {
+  const name = (workspaceNameInput.value || '').trim() || `Workspace ${workspaces.length + 1}`;
+  const id = generateId();
+  workspaces.push({ id, name, members: [] });
+  workspaceNameInput.value = '';
+  saveData();
+  populateWorkspaceSelect();
+  setActiveWorkspace(id);
+  workspaceModal.classList.add('hidden');
+}
+
+function renderWorkspaceMembers() {
+  if (!workspaceMembersList) return;
+  const members = getWorkspaceMembers();
+  workspaceMembersList.innerHTML = members.map((m) => `<div class="workspace-member-item"><span>${escapeHtml(m.name)}</span><button type="button" class="btn-remove-member" data-member-id="${m.id}" aria-label="Remove member">×</button></div>`).join('');
+  workspaceMembersList.querySelectorAll('.btn-remove-member').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const ws = workspaces.find((w) => (w.id || null) === (activeWorkspaceId || null));
+      if (!ws || !ws.members) return;
+      ws.members = ws.members.filter((x) => x.id !== btn.dataset.memberId);
+      saveData();
+      renderWorkspaceMembers();
+      renderPresence();
+      populateNoteCommentAssign();
+      populateTaskCommentAssign();
+      populateTasksAssignSelect();
+    });
+  });
+}
+function shareWorkspace() {
+  const wsId = activeWorkspaceId;
+  const ws = workspaces.find((w) => (w.id || null) === (wsId || null));
+  if (!ws) return;
+  const wsFolders = folders.filter((f) => !f.deletedAt && (f.workspaceId || null) === (wsId || null));
+  const wsNotes = notes.filter((n) => !n.deletedAt && ((n.workspaceId || null) === (wsId || null) || (n.folderId && wsFolders.some((f) => f.id === n.folderId))));
+  const payload = { type: 'workspace', mode: 'edit', data: { name: ws.name, folders: wsFolders.map((f) => ({ id: f.id, name: f.name, parentId: f.parentId })), notes: wsNotes.map((n) => ({ content: n.content, folderId: n.folderId })) } };
+  const base = window.location.origin + window.location.pathname;
+  const encoded = btoa(unescape(encodeURIComponent(JSON.stringify(payload))));
+  try { navigator.clipboard.writeText(base + '#share=' + encoded); } catch { }
+  shareWorkspaceBtn.textContent = 'Link copied!';
+  setTimeout(() => { shareWorkspaceBtn.textContent = 'Share workspace link'; }, 2000);
+}
+
+workspaceSelect.addEventListener('change', () => {
+  setActiveWorkspace(workspaceSelect.value || null);
+  if (presenceYou && presenceTeam) renderPresence();
+  populateNoteCommentAssign();
+  populateTasksAssignSelect();
+});
+workspaceMenuBtn.addEventListener('click', () => {
+  workspaceModal.classList.remove('hidden');
+  renderWorkspaceMembers();
+});
+workspaceModalBackdrop.addEventListener('click', () => workspaceModal.classList.add('hidden'));
+closeWorkspaceModal.addEventListener('click', () => workspaceModal.classList.add('hidden'));
+createWorkspaceBtn.addEventListener('click', createWorkspace);
+shareWorkspaceBtn.addEventListener('click', shareWorkspace);
+if (addWorkspaceMemberBtn && workspaceMemberInput) {
+  addWorkspaceMemberBtn.addEventListener('click', () => {
+    const name = (workspaceMemberInput.value || '').trim();
+    if (!name) return;
+    const ws = workspaces.find((w) => (w.id || null) === (activeWorkspaceId || null));
+    if (!ws) return;
+    if (!ws.members) ws.members = [];
+    ws.members.push({ id: generateId(), name });
+    workspaceMemberInput.value = '';
+    saveData();
+    renderWorkspaceMembers();
+    renderPresence();
+    populateNoteCommentAssign();
+    populateTaskCommentAssign();
+    populateTasksAssignSelect();
+  });
+}
+
+commentsToggle.addEventListener('click', () => {
+  const open = commentsPanel.classList.toggle('hidden');
+  commentsToggle.setAttribute('aria-expanded', open ? 'false' : 'true');
+  commentsToggle.querySelector('.comments-toggle-icon').textContent = open ? '▸' : '▾';
+});
+noteCommentAdd.addEventListener('click', () => {
+  const text = (noteCommentInput.value || '').trim();
+  if (!text || !activeNoteId) return;
+  const assignEl = document.getElementById('note-comment-assign');
+  const assigneeId = (assignEl && assignEl.value) || null;
+  addComment(activeNoteId, null, text, assigneeId);
+  noteCommentInput.value = '';
+  if (assignEl) assignEl.value = '';
+  renderNoteComments();
+});
+noteCommentInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') noteCommentAdd.click(); });
+taskCommentAdd.addEventListener('click', () => {
+  const text = (taskCommentInput.value || '').trim();
+  if (!text || !activeTaskIdForComments) return;
+  const assignEl = document.getElementById('task-comment-assign');
+  const assigneeId = (assignEl && assignEl.value) || null;
+  addComment(null, activeTaskIdForComments, text, assigneeId);
+  taskCommentInput.value = '';
+  if (assignEl) assignEl.value = '';
+  const list = getCommentsForTask(activeTaskIdForComments);
+  taskCommentsList.innerHTML = list.map((c) => {
+    const assignee = c.assigneeId ? getMemberName(c.assigneeId) : null;
+    return `<div class="comment-item"><span class="comment-author">${escapeHtml(c.author)}</span>${assignee ? `<span class="comment-assignee">→ ${escapeHtml(assignee)}</span>` : ''}<span class="comment-date">${formatDate(c.createdAt)}</span><p class="comment-text">${escapeHtml(c.text)}</p></div>`;
+  }).join('');
+  renderTasksList();
+});
+taskCommentInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') taskCommentAdd.click(); });
+closeTaskComments.addEventListener('click', closeTaskCommentsModal);
+taskCommentsBackdrop.addEventListener('click', closeTaskCommentsModal);
+
+if (noteHistoryBtn) noteHistoryBtn.addEventListener('click', openHistoryModal);
+if (historyModalBackdrop) historyModalBackdrop.addEventListener('click', closeHistoryModalFn);
+if (closeHistoryModal) closeHistoryModal.addEventListener('click', closeHistoryModalFn);
+if (restoreVersionBtn) {
+  restoreVersionBtn.addEventListener('click', () => {
+    if (!selectedHistoryVersion || !editorContent) return;
+    editorContent.innerHTML = selectedHistoryVersion.content || '';
+    updateNoteContent(editorContent.innerHTML);
+    closeHistoryModalFn();
+  });
+}
+
 fileInput.addEventListener('change', (e) => {
   for (const file of e.target.files || []) addAttachmentToNote(file);
   e.target.value = '';
 });
 
 searchInput.addEventListener('input', () => renderSidebar());
+
 function updateDeleteButtonLabel() {
   deleteNoteBtn.textContent = viewMode === 'trash' ? 'Delete permanently' : 'Move to trash';
 }
 
+function setNavActive(tab) {
+  [navAll, navTasks, navCalendar, navTrash].forEach((t) => { t.classList.remove('active'); t.setAttribute('aria-selected', 'false'); });
+  tab.classList.add('active');
+  tab.setAttribute('aria-selected', 'true');
+}
+
 navAll.addEventListener('click', () => {
   viewMode = 'all';
-  navAll.classList.add('active');
-  navAll.setAttribute('aria-selected', 'true');
-  navTrash.classList.remove('active');
-  navTrash.setAttribute('aria-selected', 'false');
+  setNavActive(navAll);
   updateDeleteButtonLabel();
   renderSidebar();
+  if (activeNoteId) showEditor(notes.find((n) => n.id === activeNoteId));
+  else showEmptyState();
 });
+
+navTasks.addEventListener('click', () => {
+  viewMode = 'tasks';
+  setNavActive(navTasks);
+  showTasksPanel();
+  renderSidebar();
+});
+
+navCalendar.addEventListener('click', () => {
+  viewMode = 'calendar';
+  setNavActive(navCalendar);
+  showCalendarPanel();
+  renderSidebar();
+});
+
 navTrash.addEventListener('click', () => {
   viewMode = 'trash';
-  navTrash.classList.add('active');
-  navTrash.setAttribute('aria-selected', 'true');
-  navAll.classList.remove('active');
-  navAll.setAttribute('aria-selected', 'false');
+  setNavActive(navTrash);
   updateDeleteButtonLabel();
   renderSidebar();
   if (activeNoteId && !notes.find((n) => n.id === activeNoteId)?.deletedAt) {
@@ -1035,7 +1757,37 @@ navTrash.addEventListener('click', () => {
   }
 });
 
+convertToTaskBtn.addEventListener('click', convertSelectionToTask);
+
+tasksFolderFilter.addEventListener('change', () => renderTasksList());
+
+addTaskBtn.addEventListener('click', () => {
+  const title = (tasksAddInput.value || '').trim();
+  if (!title) return;
+  const folderId = tasksFolderFilter.value || null;
+  const assigneeId = (tasksAssignSelect && tasksAssignSelect.value) || null;
+  createTask(title, null, folderId, assigneeId);
+  tasksAddInput.value = '';
+  if (tasksAssignSelect) tasksAssignSelect.value = '';
+  renderTasksList();
+});
+tasksAddInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { addTaskBtn.click(); }
+});
+
+calendarPrev.addEventListener('click', () => {
+  calendarCurrentDate.setMonth(calendarCurrentDate.getMonth() - 1);
+  renderCalendar();
+});
+calendarNext.addEventListener('click', () => {
+  calendarCurrentDate.setMonth(calendarCurrentDate.getMonth() + 1);
+  renderCalendar();
+});
+closeDayDetail.addEventListener('click', hideCalendarDayDetail);
+
 loadData();
+if (workspaces.length === 0) workspaces = [{ id: null, name: 'Default', members: [] }];
+populateWorkspaceSelect();
 
 newNoteBtn.addEventListener('click', createNote);
 newFolderBtn.addEventListener('click', () => createFolder(null));

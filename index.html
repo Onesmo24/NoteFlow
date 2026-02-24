@@ -14,6 +14,10 @@
     <aside class="sidebar" role="navigation" aria-label="NoteFlow navigation">
       <header class="sidebar-header">
         <h1 class="sidebar-title">NoteFlow</h1>
+        <div class="workspace-wrap">
+          <select class="workspace-select" id="workspace-select" aria-label="Workspace"></select>
+          <button type="button" class="btn-workspace-menu" id="workspace-menu-btn" title="Workspace options">⋯</button>
+        </div>
         <div class="search-wrap">
           <input type="search" class="search-input" id="search-input" placeholder="Search NoteFlow..." autocomplete="off" aria-label="Search NoteFlow" />
         </div>
@@ -25,7 +29,9 @@
           </button>
         </div>
         <div class="sidebar-nav-tabs">
-          <button type="button" class="nav-tab active" id="nav-all" aria-selected="true">All</button>
+          <button type="button" class="nav-tab active" id="nav-all" aria-selected="true">Notes</button>
+          <button type="button" class="nav-tab" id="nav-tasks" aria-selected="false">Tasks</button>
+          <button type="button" class="nav-tab" id="nav-calendar" aria-selected="false">Calendar</button>
           <button type="button" class="nav-tab" id="nav-trash" aria-selected="false">Trash</button>
         </div>
       </header>
@@ -48,7 +54,13 @@
             <span class="editor-date" id="editor-date"></span>
           </div>
           <div class="editor-header-actions">
-            <button type="button" class="btn-share" id="share-note-btn" title="Share NoteFlow">⎘</button>
+            <div class="presence-wrap" id="presence-wrap">
+              <span class="presence-you" id="presence-you"></span>
+              <span class="presence-team" id="presence-team"></span>
+            </div>
+            <span class="collab-banner" id="collab-banner" title="Real-time co-editing requires a backend">Offline</span>
+            <button type="button" class="btn-history" id="note-history-btn" title="Version history">History</button>
+            <button type="button" class="btn-share" id="share-note-btn" title="Share note">⎘</button>
             <button type="button" class="btn-attach" id="attach-btn" title="Attach file">📎</button>
             <input type="file" class="file-input-hidden" id="file-input" multiple accept="image/*,.pdf,.txt,.md" aria-hidden="true" />
             <button type="button" class="btn-delete" id="delete-note-btn" title="Delete NoteFlow">Delete</button>
@@ -64,18 +76,70 @@
           <button type="button" class="toolbar-btn" data-command="insertUnorderedList" title="Bullet list">•</button>
           <button type="button" class="toolbar-btn" data-command="insertOrderedList" title="Numbered list">1.</button>
           <button type="button" class="toolbar-btn" data-command="insertChecklist" title="Checklist">☐</button>
+          <button type="button" class="toolbar-btn" id="convert-to-task-btn" title="Convert selection to task">✓ Task</button>
           <label class="toolbar-sort">
             <input type="checkbox" id="sort-checklist" /> Sort by completion
           </label>
         </div>
 
         <div class="editor-content-wrap">
-          <div class="editor-content" id="editor-content" contenteditable="true" data-placeholder="Start writing..." role="textbox" aria-multiline="true"></div>
+          <div class="editor-content" id="editor-content" contenteditable="true" data-placeholder="Start writing..." role="textbox" aria-multiline="true" aria-label="Note content editor"></div>
         </div>
 
         <div class="attachments-area hidden" id="attachments-area">
           <h4 class="attachments-title">Attachments</h4>
           <div class="attachments-list" id="attachments-list"></div>
+        </div>
+        <div class="comments-area" id="comments-area">
+          <button type="button" class="comments-toggle" id="comments-toggle" aria-expanded="false">
+            <span class="comments-toggle-icon">▸</span>
+            <span class="comments-toggle-text">Comments</span>
+            <span class="comments-count" id="note-comments-count"></span>
+          </button>
+          <div class="comments-panel hidden" id="comments-panel">
+            <div class="comments-list" id="note-comments-list"></div>
+            <div class="comment-add">
+              <select class="comment-assign-select" id="note-comment-assign" title="Assign to">
+                <option value="">Assign to...</option>
+              </select>
+              <input type="text" class="comment-input" id="note-comment-input" placeholder="Add a comment..." maxlength="500" />
+              <button type="button" class="btn-comment-add" id="note-comment-add">Add</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="tasks-panel hidden" id="tasks-panel">
+        <header class="tasks-panel-header">
+          <h2 class="tasks-panel-title">Tasks</h2>
+          <div class="tasks-panel-toolbar">
+            <select class="tasks-folder-filter" id="tasks-folder-filter" aria-label="Filter by folder">
+              <option value="">All folders</option>
+            </select>
+            <select class="tasks-assign-select" id="tasks-assign-select" aria-label="Assign to">
+              <option value="">Assign to...</option>
+            </select>
+            <div class="tasks-add-wrap">
+              <input type="text" class="tasks-add-input" id="tasks-add-input" placeholder="Add a task..." aria-label="New task title" />
+              <button type="button" class="btn-add-task" id="add-task-btn">Add</button>
+            </div>
+          </div>
+        </header>
+        <div class="tasks-list" id="tasks-list"></div>
+      </div>
+
+      <div class="calendar-panel hidden" id="calendar-panel">
+        <header class="calendar-header">
+          <button type="button" class="calendar-nav" id="calendar-prev" aria-label="Previous month">‹</button>
+          <h2 class="calendar-title" id="calendar-title"></h2>
+          <button type="button" class="calendar-nav" id="calendar-next" aria-label="Next month">›</button>
+        </header>
+        <div class="calendar-weekdays" id="calendar-weekdays"></div>
+        <div class="calendar-grid" id="calendar-grid"></div>
+        <div class="calendar-day-detail hidden" id="calendar-day-detail">
+          <h3 class="calendar-day-detail-title" id="calendar-day-detail-title"></h3>
+          <ul class="calendar-day-tasks" id="calendar-day-tasks"></ul>
+          <button type="button" class="btn-close-day-detail" id="close-day-detail">Close</button>
         </div>
       </div>
     </main>
@@ -113,6 +177,58 @@
         <p class="share-hint">Anyone with this link can view or import the shared content.</p>
         <button type="button" class="btn-close-modal" id="close-share-modal">Close</button>
       </div>
+    </div>
+  </div>
+
+  <div class="task-comments-modal hidden" id="task-comments-modal" role="dialog" aria-modal="true" aria-labelledby="task-comments-title">
+    <div class="task-comments-backdrop" id="task-comments-backdrop"></div>
+    <div class="task-comments-content">
+      <h2 id="task-comments-title" class="task-comments-title">Task comments</h2>
+      <p class="task-comments-task-title" id="task-comments-task-title"></p>
+      <div class="task-comments-list" id="task-comments-list"></div>
+      <div class="comment-add">
+        <select class="comment-assign-select" id="task-comment-assign" title="Assign to">
+          <option value="">Assign to...</option>
+        </select>
+        <input type="text" class="comment-input" id="task-comment-input" placeholder="Add a comment..." maxlength="500" />
+        <button type="button" class="btn-comment-add" id="task-comment-add">Add</button>
+      </div>
+      <button type="button" class="btn-close-task-comments" id="close-task-comments">Close</button>
+    </div>
+  </div>
+
+  <div class="workspace-modal hidden" id="workspace-modal" role="dialog" aria-modal="true">
+    <div class="workspace-modal-backdrop" id="workspace-modal-backdrop"></div>
+    <div class="workspace-modal-content">
+      <h2 class="workspace-modal-title">Workspace</h2>
+      <div class="workspace-form">
+        <input type="text" class="workspace-name-input" id="workspace-name-input" placeholder="New workspace name" />
+        <button type="button" class="btn-create-workspace" id="create-workspace-btn">Create workspace</button>
+        <button type="button" class="btn-share-workspace" id="share-workspace-btn">Share workspace link</button>
+        <div class="workspace-members-section">
+          <h3 class="workspace-members-title">Team members</h3>
+          <div class="workspace-members-list" id="workspace-members-list"></div>
+          <div class="workspace-member-add">
+            <input type="text" class="workspace-member-input" id="workspace-member-input" placeholder="Member name" />
+            <button type="button" class="btn-add-member" id="add-workspace-member-btn">Add</button>
+          </div>
+        </div>
+      </div>
+      <button type="button" class="btn-close-workspace-modal" id="close-workspace-modal">Close</button>
+    </div>
+  </div>
+
+  <div class="history-modal hidden" id="history-modal" role="dialog" aria-modal="true">
+    <div class="history-modal-backdrop" id="history-modal-backdrop"></div>
+    <div class="history-modal-content">
+      <h2 class="history-modal-title">Version history</h2>
+      <div class="history-list" id="history-list"></div>
+      <div class="history-preview hidden" id="history-preview">
+        <h4>Preview</h4>
+        <div class="history-preview-content" id="history-preview-content"></div>
+        <button type="button" class="btn-restore-version" id="restore-version-btn">Restore this version</button>
+      </div>
+      <button type="button" class="btn-close-history" id="close-history-modal">Close</button>
     </div>
   </div>
 
